@@ -69,16 +69,27 @@ void addCircle(Bitmap &bmp, int x0, int y0, int radius) {
 }
 
 void drawRandomShapes(Bitmap &bmp) {
+    int w = bmp.getWidth();
+    int h = bmp.getHeight();
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+
     std::random_device rd;
     std::mt19937 gen(rd());
-    std::uniform_int_distribution<> disWidth(0, bmp.getWidth() - 1);
-    std::uniform_int_distribution<> disHeight(0, bmp.getHeight() - 1);
-    std::uniform_int_distribution<> disRadius(1, std::min(bmp.getWidth(), bmp.getHeight()) / 4);
+    std::uniform_int_distribution<> disWidth(0, w - 1);
+    std::uniform_int_distribution<> disHeight(0, h - 1);
+    std::uniform_int_distribution<> disRadius(1, std::max(1, std::min(w, h) / 4));
 
-    std::thread t1([&]() { addLine(bmp, disWidth(gen), disHeight(gen), disWidth(gen), disHeight(gen)); });
-    std::thread t2([&]() { addLine(bmp, disWidth(gen), disHeight(gen), disWidth(gen), disHeight(gen)); });
-    std::thread t3([&]() { addCircle(bmp, disWidth(gen), disHeight(gen), disRadius(gen)); });
-    std::thread t4([&]() { addCircle(bmp, disWidth(gen), disHeight(gen), disRadius(gen)); });
+    int l1x1 = disWidth(gen), l1y1 = disHeight(gen), l1x2 = disWidth(gen), l1y2 = disHeight(gen);
+    int l2x1 = disWidth(gen), l2y1 = disHeight(gen), l2x2 = disWidth(gen), l2y2 = disHeight(gen);
+    int c1x = disWidth(gen), c1y = disHeight(gen), c1r = disRadius(gen);
+    int c2x = disWidth(gen), c2y = disHeight(gen), c2r = disRadius(gen);
+
+    std::thread t1([&]() { addLine(bmp, l1x1, l1y1, l1x2, l1y2); });
+    std::thread t2([&]() { addLine(bmp, l2x1, l2y1, l2x2, l2y2); });
+    std::thread t3([&]() { addCircle(bmp, c1x, c1y, c1r); });
+    std::thread t4([&]() { addCircle(bmp, c2x, c2y, c2r); });
 
     t1.join();
     t2.join();
@@ -100,7 +111,9 @@ bool parseInt(const std::string& str, int& result) {
     try {
         result = std::stoi(str);
         return true;
-    } catch (std::invalid_argument&) {
+    } catch (const std::invalid_argument&) {
+        return false;
+    } catch (const std::out_of_range&) {
         return false;
     }
 }

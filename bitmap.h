@@ -1,88 +1,118 @@
 #ifndef BITMAP_H
 #define BITMAP_H
 
-#include <vector>
-#include <mutex>
+#include <algorithm>
+#include <cstdint>
 #include <iostream>
+#include <mutex>
+#include <shared_mutex>
+#include <stdexcept>
+#include <vector>
 
 class Bitmap {
 public:
-    Bitmap(int width, int height) 
-        : width(width), height(height), bitmap((width * height + 7) / 8, 0) {}
+    Bitmap(int width, int height)
+        : width(validateDimension(width)),
+          height(validateDimension(height)),
+          bitmap(byteCountFor(this->width, this->height), 0) {}
+
+    Bitmap(const Bitmap&) = delete;
+    Bitmap& operator=(const Bitmap&) = delete;
 
     void resize(int newWidth, int newHeight) {
-        std::lock_guard<std::mutex> lock(mtx);
-        width = newWidth;
-        height = newHeight;
-        bitmap.resize((newWidth * newHeight + 7) / 8);
+        int validatedWidth = validateDimension(newWidth);
+        int validatedHeight = validateDimension(newHeight);
+        std::unique_lock<std::shared_mutex> lock(mtx);
+        width = validatedWidth;
+        height = validatedHeight;
+        bitmap.assign(byteCountFor(width, height), 0);
     }
 
-    int getWidth() {
+    int getWidth() const {
+        std::shared_lock<std::shared_mutex> lock(mtx);
         return width;
     }
 
-    int getHeight() {
+    int getHeight() const {
+        std::shared_lock<std::shared_mutex> lock(mtx);
         return height;
     }
 
     void setBit(int x, int y) {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::unique_lock<std::shared_mutex> lock(mtx);
         setBitInternal(x, y);
     }
 
     void clearBit(int x, int y) {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::unique_lock<std::shared_mutex> lock(mtx);
         clearBitInternal(x, y);
     }
 
     bool getBit(int x, int y) const {
-        std::lock_guard<std::mutex> lock(mtx);
+        std::shared_lock<std::shared_mutex> lock(mtx);
         return getBitInternal(x, y);
     }
 
     void clear() {
-        std::lock_guard<std::mutex> lock(mtx);
-        std::fill(bitmap.begin(), bitmap.end(), 0);
+        std::unique_lock<std::shared_mutex> lock(mtx);
+        std::fill(bitmap.begin(), bitmap.end(), static_cast<uint8_t>(0));
     }
-	
-	const std::vector<uint8_t>& get() const {
-		std::lock_guard<std::mutex> lock(mtx);
-		return bitmap;
-	}
 
-    void print() const {
-        std::lock_guard<std::mutex> lock(mtx);
+    std::vector<uint8_t> get() const {
+        std::shared_lock<std::shared_mutex> lock(mtx);
+        return bitmap;
+    }
+
+    void print(std::ostream& os = std::cout) const {
+        std::shared_lock<std::shared_mutex> lock(mtx);
         for (int y = 0; y < height; ++y) {
             for (int x = 0; x < width; ++x) {
-                std::cout << (getBitInternal(x, y) ? '*' : ' ');
+                os << (getBitInternal(x, y) ? '*' : ' ');
             }
-            std::cout << '\n';
+            os << '\n';
         }
     }
 
 private:
+    static int validateDimension(int dim) {
+        if (dim < 0) {
+            throw std::invalid_argument("Bitmap dimensions must be non-negative");
+        }
+        return dim;
+    }
+
+    static std::size_t byteCountFor(int w, int h) {
+        std::size_t bits = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+        return (bits + 7) / 8;
+    }
+
     bool isValidCoordinate(int x, int y) const {
         return x >= 0 && x < width && y >= 0 && y < height;
     }
 
+    std::size_t bitIndex(int x, int y) const {
+        return static_cast<std::size_t>(y) * static_cast<std::size_t>(width) +
+               static_cast<std::size_t>(x);
+    }
+
     void setBitInternal(int x, int y) {
         if (isValidCoordinate(x, y)) {
-            size_t index = y * width + x;
-            bitmap[index / 8] |= (1 << (index % 8));
+            std::size_t index = bitIndex(x, y);
+            bitmap[index / 8] |= static_cast<uint8_t>(1u << (index % 8));
         }
     }
 
     void clearBitInternal(int x, int y) {
         if (isValidCoordinate(x, y)) {
-            size_t index = y * width + x;
-            bitmap[index / 8] &= ~(1 << (index % 8));
+            std::size_t index = bitIndex(x, y);
+            bitmap[index / 8] &= static_cast<uint8_t>(~(1u << (index % 8)));
         }
     }
 
     bool getBitInternal(int x, int y) const {
         if (isValidCoordinate(x, y)) {
-            size_t index = y * width + x;
-            return bitmap[index / 8] & (1 << (index % 8));
+            std::size_t index = bitIndex(x, y);
+            return (bitmap[index / 8] & static_cast<uint8_t>(1u << (index % 8))) != 0;
         }
         return false;
     }
@@ -90,7 +120,7 @@ private:
     int width;
     int height;
     std::vector<uint8_t> bitmap;
-    mutable std::mutex mtx;
+    mutable std::shared_mutex mtx;
 };
 
 #endif // BITMAP_H
